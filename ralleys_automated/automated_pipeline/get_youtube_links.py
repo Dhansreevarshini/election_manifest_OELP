@@ -12,9 +12,18 @@ QUERIES = [
     "TVK Vijay rally 2026",
     "DMK Stalin rally Tamil Nadu 2026",
     "AIADMK EPS rally Tamil Nadu 2026",
-    "Tamil Nadu election campaign speech 2026",
+    "Tamil Nadu election campaign speech 2026"
+    "DMK Stalin rally Tamil 2026",
+    "DMK Stalin campaign Tamil Nadu 2026",
+    "TVK Vijay rally Tamil 2026",
+    "TVK Vijay campaign Tamil Nadu 2026",
+    "AIADMK EPS rally Tamil 2026",
+    "AIADMK EPS campaign Tamil Nadu 2026",
+    "DMK election public meeting 2026 Tamil",
+    "TVK election public meeting 2026 Tamil",
+    "AIADMK election public meeting 2026 Tamil",
 ]
-DATE_dmy = "30/03/2026"  # set to your actual TN polling/cutoff date
+DATE_dmy = "22/04/2026"  # just before the elections apr 24th
 DATE = datetime.strptime(DATE_dmy, "%d/%m/%Y")
 STATE = "Tamil Nadu"
 
@@ -28,8 +37,8 @@ SPEAKER_ALIASES = {
     "vijayakanth": ["vijayakanth"],
     "kamal haasan": ["kamal haasan", "kamal hassan"],
     "rahul gandhi": ["rahul gandhi"],
-    "amit shah": ["amit shah", "amitshah"],
-    "narendra modi": ["narendra modi", "pm narendra modi", "pm modi", "modi"],
+    # "amit shah": ["amit shah", "amitshah"],
+    # "narendra modi": ["narendra modi", "pm narendra modi", "pm modi", "modi"],
     "prakash raj": ["prakash raj"],
 }
 
@@ -57,6 +66,22 @@ SPEAKER_PARTY = {
     "kamal haasan": "MNM",
     "rahul gandhi": "INC", "amit shah": "BJP", "narendra modi": "BJP",
 }
+PARTY_ALIASES = {
+    "DMK": [
+        "dmk",
+        "dravidar munnetra kazhagam",
+    ],
+    "TVK": [
+        "tvk",
+        "tamilaga vettri kazhagam",
+        "tamilaga vettri kalagam",
+    ],
+    "AIADMK": [
+        "aiadmk",
+        "anna dravida munnetra kazhagam",
+        "admk",
+    ],
+}
 
 
 def generate_place_aliases(csv_file, state_name):
@@ -73,9 +98,12 @@ def generate_place_aliases(csv_file, state_name):
 
 
 def _norm(s):
+   
     s = (s or "").lower()
-    s = re.sub(r"[^a-z\s]", " ", s)
+    s = re.sub(r"[^\w\s]", " ", s, flags=re.UNICODE)   #anything not a word character or numbers or underscores substitute with ""
     return re.sub(r"\s+", " ", s).strip()
+    
+    
 
 
 def _lookup_canonical(title_norm, alias_dict):
@@ -83,6 +111,16 @@ def _lookup_canonical(title_norm, alias_dict):
         for alias in aliases:
             if _norm(alias) in title_norm:
                 return canon
+    return None
+
+def detect_party(title, description="", channel=""):
+    text = _norm(f"{title} {description} {channel}")
+
+    for party, aliases in PARTY_ALIASES.items():
+        for alias in aliases:
+            if _norm(alias) in text:
+                return party
+
     return None
 
 
@@ -109,7 +147,7 @@ def search_youtube(query, max_videos=50):
 
     videos = []
     seen = set()
-    for entry in results.get("entries", []):
+    for entry in results.get("entries", []):  #yt-dlp returns a dictionry with one of the key as entries 
         if entry is None:
             continue
 
@@ -136,7 +174,7 @@ def search_youtube(query, max_videos=50):
     "rally", "rallies", "speech", "road show", "public meeting", "campaign",
     "பேரணி", "பொதுக்கூட்டம்", "பிரச்சாரம்"  # Tamil: rally, public meeting, campaign
 ]
-        if not any(kw in title for kw in relevant_keywords):
+        if not any(kw in combined for kw in relevant_keywords):
             continue
 
         seen.add(video_id)
@@ -160,15 +198,15 @@ def search_youtube(query, max_videos=50):
             "live_status": entry.get("live_status", ""),
             "was_live": entry.get("was_live", "")
         })
-
-    with open("videos.json", "w", encoding="utf-8") as f:
-        json.dump(videos, f, indent=4, ensure_ascii=False)
     return videos
+
+
+    
 
 
 def normalize_title(title):
     title = title.lower()
-    title = re.sub(r'[^a-z\s]', ' ', title)
+    # title = re.sub(r'[^a-z\s]', ' ', title)
     title = ' '.join(title.split())
     noise = ['live', 'aaj tak', 'abp', 'ndtv', 'news18', 'zee news', 'rally', 'elections', 'election',
              'india today', '|', ':', '-', '\u00a0', 'full speech', 'addresses', 'public', 'prime minister',
@@ -270,20 +308,28 @@ def select_best_from_groups(groups):
                 if g['id'] != best['id']:
                     print(f"  dropped: {g['channel']} ({g['duration']:.0f}s) '{g['title']}'")
 
-    cleaned = []
+    # cleaned = []
     for video in kept:
         speaker, place = extract_speaker_place(video["title"], video["description"])
-        cleaned.append({
-            "id": video["id"],
-            "title": video["title"],
-            "url": video["url"],
-            "speaker": speaker,
-            "place": place,
-            "party": SPEAKER_PARTY.get(speaker, "Unclassified"),
-        })
+        party = detect_party(video["title"],video["description"],video["channel"])
 
-    with open("cleaned_videos.json", "w", encoding="utf-8") as f:
-        json.dump(cleaned, f, indent=4, ensure_ascii=False)
+    # If party wasn't detected directly,
+    # use the speaker as a fallback.
+    if party is None:
+        party = SPEAKER_PARTY.get(speaker, "Unclassified")
+
+
+    # cleaned.append({
+    #     "id": video["id"],
+    #     "title": video["title"],
+    #     "url": video["url"],
+    #     "speaker": speaker,
+    #     "place": place,
+    #     "party": SPEAKER_PARTY.get(speaker, "Unclassified"),
+    #     })
+
+    # with open("cleaned_videos.json", "w", encoding="utf-8") as f:
+    #     json.dump(cleaned, f, indent=4, ensure_ascii=False)
     return kept
 
 
@@ -292,16 +338,33 @@ def main():
     # global PLACE_ALIASES
     # PLACE_ALIASES = generate_place_aliases("data/Cities_Towns_District_State_India.csv", STATE)
 
-    print(f"\nSearching: {QUERIES}")
-    videos = search_youtube(QUERIES, 200)
+    all_videos = []
+
+    for query in QUERIES:
+        print(f"\nSearching: {query}")
+        videos = search_youtube(query, 50)
+        all_videos.extend(videos)
+    
+
+    unique = {}
+    for video in all_videos:
+        unique[video["id"]] = video
+
+    videos = list(unique.values())
+    with open("videos.json", "w", encoding="utf-8") as f:
+      json.dump(videos, f, indent=4, ensure_ascii=False)
+
     print(f"\nBefore dedup: {len(videos)} videos")
 
     groups = group_similar_videos(videos, title_threshold=0.7)
+
     print(f"\nFound {len(groups)} unique event groups\n")
 
     unique_videos = select_best_from_groups(groups)
+
     print(f"\nAfter dedup: {len(unique_videos)} videos")
 
-
+    with open("final_videos.json", "w", encoding="utf-8") as f:
+       json.dump(unique_videos, f, indent=4, ensure_ascii=False)
 if __name__ == "__main__":
     main()
